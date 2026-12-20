@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATC Holding Trainer – Moscow TMA</title>
+<meta name="description" content="Radar-based ATC training simulator: vector traffic, assign levels and speeds, and put aircraft into a holding pattern at Moscow TMA entry fixes while keeping separation.">
+<style>
+:root{--bg:#05070a;--pn:#0d1218;--ln:#1f2b36;--tx:#d9e2ec;--mu:#8393a3;--yel:#ffe34d;--cy:#2ee6f2;--gr:#34f06a;--rd:#ff4d4d;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:14px/1.4 system-ui,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--ln);background:var(--pn)}
+h1{font-size:16px;margin:0;font-weight:700}h1 small{color:var(--mu);font-weight:400;margin-left:6px}
+.bar,.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.chips{margin-left:auto}
+.chip{border:1px solid var(--ln);border-radius:6px;padding:2px 9px;color:var(--mu)}.chip b{color:var(--tx);font-variant-numeric:tabular-nums}.chip.bad b{color:var(--rd)}
+button,input,select{font:inherit;color:var(--tx);background:#141c25;border:1px solid #2b3a48;border-radius:6px;padding:5px 10px}
+button{cursor:pointer}button:hover{background:#1b2733}button.on{background:#12424a;border-color:var(--cy)}
+:focus-visible{outline:2px solid var(--cy);outline-offset:1px}
+.seg{display:inline-flex;gap:0;align-items:center;color:var(--mu)}.seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-of-type{border-radius:0 6px 6px 0}.seg span{margin-left:6px}
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 360px}
+#wrap{position:relative;min-height:0;min-width:0}
+canvas{position:absolute;inset:0;display:block;touch-action:manipulation;cursor:crosshair}
+aside{overflow:auto;border-left:1px solid var(--ln);background:var(--pn);padding:10px;display:flex;flex-direction:column;gap:10px}
+.card{border:1px solid var(--ln);border-radius:8px;padding:10px}
+h2,h3{margin:0 0 8px;font-size:13px;color:var(--mu);font-weight:600}h2{font-size:20px;color:var(--cy)}
+.kv{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.kv div{background:#0a0f14;border-radius:6px;padding:4px 8px}.kv span{display:block;font-size:11px;color:var(--mu)}.kv b{font:600 15px ui-monospace,Consolas,monospace;color:var(--gr)}
+.row{display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap}.row label{display:flex;gap:6px;align-items:center;flex:1;min-width:140px;color:var(--mu)}
+input[type=number]{width:74px}fieldset{border:1px solid var(--ln);border-radius:8px;margin:0 0 8px;padding:8px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}legend{color:var(--yel);font-size:12px;padding:0 4px}
+fieldset label{display:flex;gap:5px;align-items:center;color:var(--mu)}
+#cmd{width:100%;font-family:ui-monospace,Consolas,monospace}
+#list{display:flex;flex-direction:column;gap:4px}.st{display:grid;grid-template-columns:70px 50px 1fr auto;gap:6px;text-align:left;font:12px ui-monospace,Consolas,monospace;padding:5px 8px}.st.sel{border-color:#fff}.st.cf{border-color:var(--rd);color:var(--rd)}
+#log{height:170px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace}#log p{margin:0 0 2px}.atc{color:var(--yel)}.pl{color:var(--cy)}.sy{color:var(--mu)}
+dialog{max-width:640px;background:var(--pn);color:var(--tx);border:1px solid #2b3a48;border-radius:10px;padding:18px}dialog::backdrop{background:#000a}
+dialog h2{color:var(--yel)}dialog code{background:#0a0f14;padding:1px 5px;border-radius:4px;color:var(--gr)}dialog ul{padding-left:18px;margin:6px 0 12px}
+@media(max-width:900px){main{grid-template-columns:1fr;grid-template-rows:minmax(420px,70vh) auto}aside{border-left:0;border-top:1px solid var(--ln)}body{height:auto;min-height:100%}html,body{height:auto}}
+</style>
+</head>
+<body>
+<header>
+ <h1>ATC Holding Trainer<small>Entry fix <b id="fxN">—</b></small></h1>
+ <div class="bar">
+  <button id="bPause">Pause</button>
+  <span class="seg" id="sSpd"><button data-v="1" class="on">1×</button><button data-v="2">2×</button><button data-v="4">4×</button></span>
+  <span class="seg" id="sRng"><button data-v="20">20</button><button data-v="40" class="on">40</button><button data-v="80">80</button><span>NM</span></span>
+  <button id="bNew">+ Traffic</button><button id="bReset">Restart</button><button id="bHelp">Help</button>
+ </div>
+ <div class="chips">
+  <span class="chip">Time <b id="cT">00:00</b></span>
+  <span class="chip">Handed off <b id="cH">0</b></span>
+  <span class="chip" id="cVc">Separation losses <b id="cV">0</b></span>
+ </div>
+</header>
+<main>
+ <section id="wrap"><canvas id="cv" aria-label="Radar display. Click an aircraft to select it."></canvas></section>
+ <aside>
+  <div class="card">
+   <h3>Selected aircraft</h3>
+   <h2 id="iCs">—</h2>
+   <div class="kv">
+    <div><span>Level</span><b id="iFl">—</b></div><div><span>IAS kt</span><b id="iIas">—</b></div><div><span>GS kt</span><b id="iGs">—</b></div>
+    <div><span>Heading</span><b id="iHdg">—</b></div><div><span>Dist to fix</span><b id="iD">—</b></div><div><span>Status</span><b id="iSt">—</b></div>
+   </div>
+  </div>
+  <div class="card">
+   <h3>Instructions</h3>
+   <div class="row"><label>Heading <input id="inH" type="number" min="0" max="360" value="270"></label><button data-a="hl">Left</button><button data-a="hs">Fly</button><button data-a="hr">Right</button></div>
+   <div class="row"><label>Level FL <input id="inF" type="number" min="100" max="410" step="10" value="330"></label><button data-a="fl">Set level</button></div>
+   <div class="row"><label>Speed IAS <input id="inS" type="number" min="180" max="320" step="5" value="250"></label><button data-a="sp">Set speed</button></div>
+   <div class="row"><button data-a="dct" id="bDct">Direct</button></div>
+   <fieldset><legend id="lgH">Hold</legend>
+    <label>Inbound <input id="hI" type="number" min="0" max="360" value="90"></label>
+    <label>Turns <select id="hD"><option value="L">Left</option><option value="R">Right</option></select></label>
+    <label>Leg <select id="hL"><option value="1">1 min</option><option value="1.5">1.5 min</option><option value="2">2 min</option></select></label>
+    <button data-a="hold">Hold</button>
+   </fieldset>
+   <input id="cmd" autocomplete="off" spellcheck="false" placeholder="Command line, e.g. AFL123 HOLD 090 L 1  (Enter)">
+  </div>
+  <div class="card"><h3>Traffic</h3><div id="list"></div></div>
+  <div class="card"><h3>Radio</h3><div id="log" aria-live="polite"></div></div>
+ </aside>
+</main>
+<dialog id="dlg">
+ <h2>How to use the trainer</h2>
+ <p>Keep every aircraft separated (<b>5 NM</b> laterally <i>or</i> <b>1000 ft</b> vertically) and hand each one off by routing it over the <b>entry fix</b>. Use holding when the fix is busy. Click an aircraft on the scope or in the Traffic list, then give an instruction.</p>
+ <ul>
+  <li><code>HDG 270</code> / <code>TL 270</code> / <code>TR 270</code> – fly heading, turn left, turn right</li>
+  <li><code>FL 280</code> – climb or descend (1500 ft/min)</li>
+  <li><code>SPD 250</code> – indicated airspeed, 180–320 kt</li>
+  <li><code>DCT</code> – proceed direct to the fix (also cancels a hold)</li>
+  <li><code>HOLD 090 L 1</code> – hold at the fix, inbound track 090°, left turns, 1 min legs</li>
+ </ul>
+ <p>Start a command with a callsign to address another aircraft (<code>BAW412 FL 310</code>). Without one, the selected aircraft is used.</p>
+ <p><b>Holding entry:</b> when you issue a hold, the pilot announces the expected entry (direct, parallel or teardrop) from the 70° sector rule. In the simulation the aircraft flies a simplified entry, and the dashed yellow area is indicative. Slowing down reduces the turn radius, so reduce speed before the fix.</p>
+ <p>The fix name changes at every restart, like the callsigns. Wind 310° / 16 kt (affects ground speed). Time can be compressed with 2× and 4×.</p>
+ <form method="dialog"><button>Close</button></form>
+</dialog>
+
+<script>
+(()=>{
+'use strict';
+const $=s=>document.querySelector(s),D=Math.PI/180;
+const norm=a=>((a%360)+360)%360,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),pad3=n=>String(Math.round(n)).padStart(3,'0');
+const brg=(x,y)=>norm(Math.atan2(x,y)/D);
+const NAMES=['ROMTA','TULOR','BEGOL','KOLPA','NAROM','RUZAV','ALTOK','LAMOK','DOGAR','VEKNO','KUPUR','TARSA','ODINA','NOKAL','BAKUS','ROSAN','UNEKO','MIKLA','POLTI','KOLOM','SEPUK','DIMIT'];
+const FIX={x:0,y:0,n:''},WIND={dir:310,spd:16},wx=WIND.spd*Math.sin((WIND.dir+180)*D),wy=WIND.spd*Math.cos((WIND.dir+180)*D);
+const PRE=['AFL','SBI','BAW','DLH','UAE','THY','KLM','AFR','UTA','SDM','FIN','ETD'];
+let ac=[],sel=null,time=0,paused=false,spd=1,range=40,score={h:0,v:0},pairs=new Set(),nextSp=60,sigList='';
+const cv=$('#cv'),ctx=cv.getContext('2d'),wrap=$('#wrap');let W=0,H=0,dpr=1;
+function fit(){const r=wrap.getBoundingClientRect();dpr=Math.min(window.devicePixelRatio||1,2);W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;cv.style.width=W+'px';cv.style.height=H+'px'}
+new ResizeObserver(fit).observe(wrap);
+
+/* ---------- radio log ---------- */
+function say(k,t){const l=$('#log'),p=document.createElement('p');p.className=k;p.textContent=t;l.appendChild(p);while(l.children.length>60)l.firstChild.remove();l.scrollTop=l.scrollHeight}
+
+/* ---------- traffic ---------- */
+function mk(o){return Object.assign({tfl:o.fl,tias:o.ias,mode:'hdg',thdg:o.hdg,tdir:null,hold:null,trail:[],tt:0,conf:false,gs:o.ias,tas:o.ias},o)}
+function spawn(b){
+ let cs;do{cs=PRE[Math.random()*PRE.length|0]+(100+(Math.random()*900|0))}while(ac.some(a=>a.cs===cs));
+ if(b==null)b=Math.random()*360;
+ const L=[290,310,330,350,370,390],cnt=L.map(l=>ac.filter(a=>Math.round(a.tfl)===l).length),m=Math.min(...cnt),c=L.filter((l,i)=>cnt[i]===m);
+ const fl=c[Math.random()*c.length|0],r=range>=40?36:Math.min(36,range*.9);
+ const a=mk({cs,x:r*Math.sin(b*D),y:r*Math.cos(b*D),hdg:norm(b+180+(Math.random()*24-12)),fl,ias:270+(Math.random()*20|0)});
+ ac.push(a);say('sy',cs+' entering the sector, FL'+fl+'.');return a}
+function newFix(){let n;do{n=NAMES[Math.random()*NAMES.length|0]}while(n===FIX.n);FIX.n=n;$('#fxN').textContent=n;$('#bDct').textContent='Direct '+n;$('#lgH').textContent='Hold at '+n}
+function reset(){newFix();ac=[];pairs.clear();score={h:0,v:0};time=0;nextSp=60;$('#log').innerHTML='';
+ sel=mk({cs:'AFL123',x:6,y:26,hdg:198,fl:330,ias:287});ac.push(sel);
+ [100,215,300].forEach(b=>spawn(b+Math.random()*30-15));say('sy','Scenario started. Entry fix: '+FIX.n+'. Select an aircraft and give instructions. Press Help for commands.')}
+
+/* ---------- commands ---------- */
+const hd=h=>pad3(h||360);
+function entry(a,inb,dir){const d=dir==='R'?norm(a.hdg-inb):norm(inb-a.hdg);return d>=250||d<=70?'direct':d<=180?'parallel':'teardrop'}
+function issue(a,c,v){
+ if(!a)return say('sy','Select an aircraft first.');
+ const cs=a.cs;
+ if(c==='hdg'){if(!(v.h>=0&&v.h<=360))return say('sy','Invalid heading (0–360).');
+  a.mode='hdg';a.thdg=norm(v.h);a.tdir=v.d||null;
+  const w=v.d==='L'?'turn left ':v.d==='R'?'turn right ':'fly ';
+  say('atc',cs+', '+w+'heading '+hd(a.thdg));say('pl',(v.d==='L'?'Left ':v.d==='R'?'Right ':'')+'heading '+hd(a.thdg)+', '+cs)}
+ else if(c==='fl'){if(!(v.f>=100&&v.f<=410))return say('sy','Invalid level (FL100–FL410).');
+  a.tfl=Math.round(v.f);const w=a.tfl>a.fl+.5?'climb':a.tfl<a.fl-.5?'descend':'maintain';
+  say('atc',cs+', '+w+' flight level '+a.tfl);say('pl',w[0].toUpperCase()+w.slice(1)+' flight level '+a.tfl+', '+cs)}
+ else if(c==='sp'){if(!(v.s>=180&&v.s<=320))return say('sy','Invalid speed (180–320 kt).');
+  a.tias=Math.round(v.s);say('atc',cs+', '+(a.tias<a.ias?'reduce':'increase')+' speed '+a.tias+' knots');say('pl','Speed '+a.tias+', '+cs)}
+ else if(c==='dct'){a.mode='dct';a.hold=null;say('atc',cs+', proceed direct '+FIX.n);say('pl','Direct '+FIX.n+', '+cs)}
+ else if(c==='hold'){if(!(v.i>=0&&v.i<=360))return say('sy','Invalid inbound track.');
+  const i=norm(v.i),e=entry(a,i,v.d);a.mode='hold';a.hold={inb:i,dir:v.d,leg:v.l,ph:'toFix',t:0};
+  $('#hI').value=hd(i);$('#hD').value=v.d;$('#hL').value=String(v.l);
+  const t=v.d==='L'?'left':'right',txt='hold at '+FIX.n+', inbound track '+pad3(i)+', '+t+' turns, '+v.l+' minute legs';
+  say('atc',cs+', '+txt);say('pl','Hold at '+FIX.n+', inbound '+pad3(i)+', '+t+' turns, '+v.l+' minute legs, expect '+e+' entry, '+cs)}
+}
+function parse(s){
+ const t=s.trim().toUpperCase().split(/\s+/).filter(Boolean);if(!t.length)return;
+ let a=ac.find(x=>x.cs===t[0]);if(a){t.shift();sel=a}else a=sel;
+ const k=t[0],n=parseFloat(t[1]);
+ if(k==='H'||k==='HDG'||k==='TL'||k==='TR')issue(a,'hdg',{h:n,d:k==='TL'?'L':k==='TR'?'R':(t[2]||'')[0]==='L'?'L':(t[2]||'')[0]==='R'?'R':null});
+ else if(k==='FL'||k==='F')issue(a,'fl',{f:n});
+ else if(k==='S'||k==='SPD'||k==='SPEED')issue(a,'sp',{s:n});
+ else if(k==='D'||k==='DCT'||k==='DIRECT')issue(a,'dct');
+ else if(k==='HOLD'){let i=parseFloat($('#hI').value)||90,d=$('#hD').value,l=parseFloat($('#hL').value)||1;
+  t.slice(1).forEach(x=>{if(/^(L|R|LEFT|RIGHT)$/.test(x))d=x[0];else if(/^\d{3}$/.test(x))i=+x;else if(/^[12](\.5)?$/.test(x))l=+x});issue(a,'hold',{i,d,l})}
+ else say('sy','Unknown command. Press Help for the list.')}
+
+/* ---------- simulation ---------- */
+function turn(a,t,dt,dir){
+ const r=Math.min(3,509/a.tas)*dt;let d=norm(t-a.hdg);
+ if(dir==='L'){if(d>0)d-=360}else if(dir!=='R'&&d>180)d-=360;
+ const s=clamp(d,-r,r);a.hdg=norm(a.hdg+s);return Math.abs(d-s)}
+function nav(a,dt){
+ const dx=FIX.x-a.x,dy=FIX.y-a.y,dist=Math.hypot(dx,dy),b=brg(dx,dy),cap=Math.max(.8,a.gs*dt/3600*2);
+ if(a.mode==='hdg'){if(turn(a,a.thdg,dt,a.tdir)<.5)a.tdir=null;return}
+ if(a.mode==='dct'){turn(a,b,dt);if(dist<cap){a.gone=true;score.h++;say('pl',a.cs+', overhead '+FIX.n+', changing frequency. Good day.')}return}
+ const h=a.hold;
+ if(h.ph==='toFix'){turn(a,b,dt);if(dist<cap)h.ph='turnOut'}
+ else if(h.ph==='turnOut'){if(turn(a,norm(h.inb+180),dt,h.dir)<5){h.ph='out';h.t=0}}
+ else if(h.ph==='out'){turn(a,norm(h.inb+180),dt);h.t+=dt;if(h.t>=h.leg*60)h.ph='turnIn'}
+ else if(turn(a,b,dt,h.dir)<5)h.ph='toFix'}
+function step(dt){
+ time+=dt;
+ for(const a of ac){
+  a.ias+=clamp(a.tias-a.ias,-2*dt,2*dt);a.fl+=clamp(a.tfl-a.fl,-.25*dt,.25*dt);a.tas=a.ias*(1+a.fl*.002);
+  nav(a,dt);const h=a.hdg*D;a.vx=a.tas*Math.sin(h)+wx;a.vy=a.tas*Math.cos(h)+wy;a.gs=Math.hypot(a.vx,a.vy);
+  a.x+=a.vx*dt/3600;a.y+=a.vy*dt/3600;a.conf=false;
+  if((a.tt+=dt)>=5){a.tt=0;a.trail.push([a.x,a.y]);if(a.trail.length>8)a.trail.shift()}
+  if(Math.hypot(a.x,a.y)>60){a.gone=true;say('sy',a.cs+' left the radar area.')}}
+ for(let i=0;i<ac.length;i++)for(let j=i+1;j<ac.length;j++){
+  const p=ac[i],q=ac[j],k=p.cs+q.cs;
+  if(Math.hypot(p.x-q.x,p.y-q.y)<5&&Math.abs(p.fl-q.fl)<10){p.conf=q.conf=true;if(!pairs.has(k)){pairs.add(k);score.v++;say('sy','CONFLICT: '+p.cs+' / '+q.cs+' – separation lost.')}}
+  else pairs.delete(k)}
+ if(ac.some(a=>a.gone)){ac=ac.filter(a=>!a.gone);if(sel&&sel.gone)sel=ac[0]||null}
+ if(time>=nextSp){if(ac.length<7)spawn();nextSp=time+70+Math.random()*40}}
+
+/* ---------- drawing ---------- */
+const MONO='ui-monospace,Consolas,"Courier New",monospace';
+function box(lines,x,y,col){ctx.font='12px '+MONO;const w=Math.max(...lines.map(l=>ctx.measureText(l).width))+12,h=lines.length*14+8;
+ ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.setLineDash([]);ctx.strokeRect(x,y,w,h);ctx.fillStyle=col;ctx.textAlign='left';lines.forEach((l,i)=>ctx.fillText(l,x+6,y+16+i*14))}
+function draw(){
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+ const R=Math.max(60,Math.min(W/2-36,H/2-44)),cx=W/2,cy=H/2+10,S=R/range,px=x=>cx+x*S,py=y=>cy-y*S;
+ ctx.lineWidth=1;ctx.textAlign='center';ctx.font='11px '+MONO;
+ // rings
+ ctx.strokeStyle='#26323d';ctx.setLineDash([4,6]);
+ for(let i=1;i<=4;i++){ctx.beginPath();ctx.arc(cx,cy,R*i/4,0,7);ctx.stroke()}
+ for(let b=0;b<180;b+=30){const s=Math.sin(b*D)*R,c=Math.cos(b*D)*R;ctx.beginPath();ctx.moveTo(cx-s,cy+c);ctx.lineTo(cx+s,cy-c);ctx.stroke()}
+ ctx.setLineDash([]);ctx.fillStyle='#5b6b7a';
+ for(let i=1;i<=4;i++)ctx.fillText(range*i/4,cx+R*i/4*.707+2,cy-R*i/4*.707-3);
+ // bezel
+ ctx.strokeStyle='#8fa0b0';ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.stroke();ctx.fillStyle='#aebccb';
+ for(let b=0;b<360;b+=10){const s=Math.sin(b*D),c=Math.cos(b*D),l=b%30?5:10;ctx.beginPath();ctx.moveTo(cx+s*R,cy-c*R);ctx.lineTo(cx+s*(R+l),cy-c*(R+l));ctx.stroke();
+  if(b%30===0)ctx.fillText(b===0?'N':b===90?'E':b===180?'S':b===270?'W':pad3(b),cx+s*(R+22),cy-c*(R+22)+4)}
+ // holding area
+ const hI=norm(parseFloat($('#hI').value)||0),hs=$('#hD').value==='R'?1:-1,hl=parseFloat($('#hL').value)||1,Wn=12.7,Ln=hl*6.7+Wn,th=(hI-90)*D;
+ ctx.save();ctx.translate(px(0),py(0));ctx.rotate(th);ctx.scale(S,S);ctx.strokeStyle='#ffe34d';ctx.lineWidth=2/S;ctx.setLineDash([7/S,5/S]);ctx.beginPath();
+ ctx.roundRect?ctx.roundRect(-Ln,hs>0?0:-Wn,Ln,Wn,Wn/2):ctx.rect(-Ln,hs>0?0:-Wn,Ln,Wn);ctx.stroke();ctx.restore();ctx.setLineDash([]);
+ const lx=-Ln/2,ly=hs*Wn/2,hx=px(0)+S*(lx*Math.cos(th)-ly*Math.sin(th)),hy=py(0)+S*(lx*Math.sin(th)+ly*Math.cos(th));
+ ctx.strokeStyle='#ffe34d';ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(hx-30,hy-Wn*S/2-26);ctx.stroke();box(['UNPUBLISHED','HOLDING AREA'],hx-110,hy-Wn*S/2-58,'#ffe34d');
+ // inbound track + fix
+ ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(px(0),py(0));ctx.lineTo(px(28*Math.sin(185*D)),py(28*Math.cos(185*D)));ctx.stroke();
+ box(['INBOUND','TRACK'],px(8*Math.sin(185*D))+14,py(8*Math.cos(185*D))-14,'#ffe34d');
+ const fx=px(0),fy=py(0);ctx.beginPath();ctx.moveTo(fx,fy-9);ctx.lineTo(fx+9,fy+7);ctx.lineTo(fx-9,fy+7);ctx.closePath();ctx.stroke();ctx.fillStyle='#ffe34d';ctx.beginPath();ctx.arc(fx,fy+2,2.5,0,7);ctx.fill();
+ box([FIX.n,'(Entry Fix)'],fx+18,fy-8,'#ffe34d');
+ // aircraft
+ ctx.font='12px '+MONO;
+ for(const a of ac){
+  const x=px(a.x),y=py(a.y),col=a.conf?'#ff4d4d':a===sel?'#ffffff':'#2ee6f2';a.sx=x;a.sy=y;
+  const L=(a===sel?5:2)*a.gs/60*S;ctx.strokeStyle=a.conf?col:'#2ee6f2';ctx.lineWidth=1.5;ctx.setLineDash([6,5]);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+Math.sin(a.hdg*D)*L,y-Math.cos(a.hdg*D)*L);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle='rgba(46,230,242,.5)';for(const p of a.trail)ctx.fillRect(px(p[0])-1,py(p[1])-1,2,2);
+  ctx.save();ctx.translate(x,y);ctx.rotate(a.hdg*D);ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(6,6);ctx.lineTo(-6,6);ctx.closePath();ctx.fill();ctx.restore();
+  if(a.conf){ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,17,0,7);ctx.stroke()}
+  const ar=a.tfl>a.fl+.5?'↑':a.tfl<a.fl-.5?'↓':'';ctx.fillStyle=col;ctx.textAlign='left';
+  ctx.fillText(a.cs,x+12,y-8);ctx.fillText('F'+pad3(a.fl)+ar,x+12,y+5);if(a===sel)ctx.fillText(Math.round(a.gs)+'kt',x+12,y+18)}
+ // HUD
+ const s=sel,big='bold 17px '+MONO;ctx.textAlign='left';
+ [['GS',s?Math.round(s.gs):'---'],['TAS',s?Math.round(s.tas):'---'],['HDG',s?pad3(Math.round(s.hdg)||360)+'°':'---']].forEach((r,i)=>{ctx.font=big;ctx.fillStyle='#fff';ctx.fillText(r[0],12,24+i*22);ctx.fillStyle='#34f06a';ctx.fillText(r[1],62,24+i*22)});
+ ctx.textAlign='right';ctx.fillStyle='#fff';ctx.fillText('RNG',W-70,24);ctx.fillText('WX',W-70,46);ctx.fillStyle='#34f06a';ctx.fillText(range+' NM',W-10,24);ctx.fillText('OFF',W-10,46);
+ if(s){const hb=s.hdg*D;ctx.fillStyle='#34f06a';ctx.beginPath();ctx.moveTo(cx+Math.sin(hb)*R,cy-Math.cos(hb)*R);ctx.lineTo(cx+Math.sin(hb-.04)*(R-12),cy-Math.cos(hb-.04)*(R-12));ctx.lineTo(cx+Math.sin(hb+.04)*(R-12),cy-Math.cos(hb+.04)*(R-12));ctx.fill()}
+ ctx.textAlign='left'}
+
+/* ---------- panel ---------- */
+function status(a){return a.mode==='hdg'?'HDG '+hd(Math.round(a.thdg)):a.mode==='dct'?'DCT':'HOLD '+({toFix:'inbd',turnOut:'turn',out:'outbd',turnIn:'turn'})[a.hold.ph]}
+function panel(){
+ const a=sel;$('#iCs').textContent=a?a.cs:'—';
+ $('#iFl').textContent=a?'FL'+pad3(a.fl):'—';$('#iIas').textContent=a?Math.round(a.ias):'—';$('#iGs').textContent=a?Math.round(a.gs):'—';
+ $('#iHdg').textContent=a?pad3(a.hdg||360)+'°':'—';$('#iD').textContent=a?Math.hypot(a.x,a.y).toFixed(1):'—';$('#iSt').textContent=a?status(a):'—';
+ const m=Math.floor(time/60),s=Math.floor(time%60);$('#cT').textContent=String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+ $('#cH').textContent=score.h;$('#cV').textContent=score.v;$('#cVc').classList.toggle('bad',score.v>0);
+ const sig=ac.map(a=>a.cs+(a===sel)+Math.round(a.fl)+status(a)+a.conf+Math.round(Math.hypot(a.x,a.y))).join('|');
+ if(sig!==sigList){sigList=sig;$('#list').innerHTML=ac.map(a=>`<button class="st${a===sel?' sel':''}${a.conf?' cf':''}" data-cs="${a.cs}"><b>${a.cs}</b><span>F${pad3(a.fl)}</span><span>${status(a)}</span><span>${Math.round(Math.hypot(a.x,a.y))} NM</span></button>`).join('')||'<span class="sy">No traffic. Press “+ Traffic”.</span>'}}
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.cs){sel=ac.find(a=>a.cs===b.dataset.cs)||sel;return}
+ const act=b.dataset.a,h=+$('#inH').value;
+ if(act==='hl')issue(sel,'hdg',{h,d:'L'});else if(act==='hr')issue(sel,'hdg',{h,d:'R'});else if(act==='hs')issue(sel,'hdg',{h});
+ else if(act==='fl')issue(sel,'fl',{f:+$('#inF').value});else if(act==='sp')issue(sel,'sp',{s:+$('#inS').value});
+ else if(act==='dct')issue(sel,'dct');
+ else if(act==='hold')issue(sel,'hold',{i:parseFloat($('#hI').value),d:$('#hD').value,l:parseFloat($('#hL').value)})});
+cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let best=null,bd=22;
+ for(const a of ac){const d=Math.hypot(a.sx-x,a.sy-y);if(d<bd){bd=d;best=a}}if(best)sel=best});
+$('#cmd').addEventListener('keydown',e=>{if(e.key==='Enter'){parse(e.target.value);e.target.value=''}});
+$('#bPause').onclick=e=>{paused=!paused;e.target.textContent=paused?'Resume':'Pause';e.target.classList.toggle('on',paused)};
+function seg(id,fn){$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));fn(+b.dataset.v)})}
+seg('#sSpd',v=>spd=v);seg('#sRng',v=>range=v);
+$('#bNew').onclick=()=>{if(ac.length<9)spawn()};$('#bReset').onclick=reset;$('#bHelp').onclick=()=>$('#dlg').showModal();
+
+/* ---------- main loop ---------- */
+let last=performance.now(),pt=0;
+function frame(n){
+ const dt=Math.min((n-last)/1000,.25);last=n;
+ if(!paused){let s=dt*spd;while(s>0){const q=Math.min(s,.5);step(q);s-=q}}
+ draw();if(n-pt>250){pt=n;panel()}
+ requestAnimationFrame(frame)}
+fit();reset();panel();requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
