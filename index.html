@@ -92,7 +92,7 @@ dialog h2{color:var(--yel)}dialog code{background:#0a0f14;padding:1px 5px;border
  </ul>
  <p>Start a command with a callsign to address another aircraft (<code>BAW412 FL 310</code>). Without one, the selected aircraft is used.</p>
  <p><b>Holding entry:</b> when you issue a hold, the pilot announces the expected entry (direct, parallel or teardrop) from the 70° sector rule. In the simulation the aircraft flies a simplified entry, and the dashed yellow area is indicative. Slowing down reduces the turn radius, so reduce speed before the fix.</p>
- <p>The fix name changes at every restart, like the callsigns. Wind 310° / 16 kt (affects ground speed). Time can be compressed with 2× and 4×.</p>
+ <p>The fix name and the hold inbound course change at every restart, like the callsigns. Wind 310° / 16 kt (affects ground speed). Time can be compressed with 2× and 4×.</p>
  <form method="dialog"><button>Close</button></form>
 </dialog>
 
@@ -103,7 +103,7 @@ const $=s=>document.querySelector(s),D=Math.PI/180;
 const norm=a=>((a%360)+360)%360,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),pad3=n=>String(Math.round(n)).padStart(3,'0');
 const brg=(x,y)=>norm(Math.atan2(x,y)/D);
 const NAMES=['ROMTA','TULOR','BEGOL','KOLPA','NAROM','RUZAV','ALTOK','LAMOK','DOGAR','VEKNO','KUPUR','TARSA','ODINA','NOKAL','BAKUS','ROSAN','UNEKO','MIKLA','POLTI','KOLOM','SEPUK','DIMIT'];
-const FIX={x:0,y:0,n:''},WIND={dir:310,spd:16},wx=WIND.spd*Math.sin((WIND.dir+180)*D),wy=WIND.spd*Math.cos((WIND.dir+180)*D);
+const FIX={x:0,y:0,n:'',trk:185},WIND={dir:310,spd:16},wx=WIND.spd*Math.sin((WIND.dir+180)*D),wy=WIND.spd*Math.cos((WIND.dir+180)*D);
 const PRE=['AFL','SBI','BAW','DLH','UAE','THY','KLM','AFR','UTA','SDM','FIN','ETD'];
 let ac=[],sel=null,time=0,paused=false,spd=1,range=40,score={h:0,v:0},pairs=new Set(),nextSp=60,sigList='';
 const cv=$('#cv'),ctx=cv.getContext('2d'),wrap=$('#wrap');let W=0,H=0,dpr=1;
@@ -122,7 +122,7 @@ function spawn(b){
  const fl=c[Math.random()*c.length|0],r=range>=40?36:Math.min(36,range*.9);
  const a=mk({cs,x:r*Math.sin(b*D),y:r*Math.cos(b*D),hdg:norm(b+180+(Math.random()*24-12)),fl,ias:270+(Math.random()*20|0)});
  ac.push(a);say('sy',cs+' entering the sector, FL'+fl+'.');return a}
-function newFix(){let n;do{n=NAMES[Math.random()*NAMES.length|0]}while(n===FIX.n);FIX.n=n;$('#fxN').textContent=n;$('#bDct').textContent='Direct '+n;$('#lgH').textContent='Hold at '+n}
+function newFix(){let n;do{n=NAMES[Math.random()*NAMES.length|0]}while(n===FIX.n);FIX.n=n;const iv=(1+Math.random()*36|0)*10;$('#hI').value=iv;let t;do{t=(Math.random()*72|0)*5}while(Math.abs(((t-(iv+180)+540)%360)-180)<60);FIX.trk=t;$('#fxN').textContent=n;$('#bDct').textContent='Direct '+n;$('#lgH').textContent='Hold at '+n}
 function reset(){newFix();ac=[];pairs.clear();score={h:0,v:0};time=0;nextSp=60;$('#log').innerHTML='';
  sel=mk({cs:'AFL123',x:6,y:26,hdg:198,fl:330,ias:287});ac.push(sel);
  [100,215,300].forEach(b=>spawn(b+Math.random()*30-15));say('sy','Scenario started. Entry fix: '+FIX.n+'. Select an aircraft and give instructions. Press Help for commands.')}
@@ -146,8 +146,8 @@ function issue(a,c,v){
  else if(c==='hold'){if(!(v.i>=0&&v.i<=360))return say('sy','Invalid inbound track.');
   const i=norm(v.i),e=entry(a,i,v.d);a.mode='hold';a.hold={inb:i,dir:v.d,leg:v.l,ph:'toFix',t:0};
   $('#hI').value=hd(i);$('#hD').value=v.d;$('#hL').value=String(v.l);
-  const t=v.d==='L'?'left':'right',txt='hold at '+FIX.n+', inbound track '+pad3(i)+', '+t+' turns, '+v.l+' minute legs';
-  say('atc',cs+', '+txt);say('pl','Hold at '+FIX.n+', inbound '+pad3(i)+', '+t+' turns, '+v.l+' minute legs, expect '+e+' entry, '+cs)}
+  const t=v.d==='L'?'left':'right',txt='hold at '+FIX.n+', inbound track '+hd(i)+', '+t+' turns, '+v.l+' minute legs';
+  say('atc',cs+', '+txt);say('pl','Hold at '+FIX.n+', inbound '+hd(i)+', '+t+' turns, '+v.l+' minute legs, expect '+e+' entry, '+cs)}
 }
 function parse(s){
  const t=s.trim().toUpperCase().split(/\s+/).filter(Boolean);if(!t.length)return;
@@ -157,7 +157,7 @@ function parse(s){
  else if(k==='FL'||k==='F')issue(a,'fl',{f:n});
  else if(k==='S'||k==='SPD'||k==='SPEED')issue(a,'sp',{s:n});
  else if(k==='D'||k==='DCT'||k==='DIRECT')issue(a,'dct');
- else if(k==='HOLD'){let i=parseFloat($('#hI').value)||90,d=$('#hD').value,l=parseFloat($('#hL').value)||1;
+ else if(k==='HOLD'){let i=parseFloat($('#hI').value),d=$('#hD').value,l=parseFloat($('#hL').value)||1;if(isNaN(i))i=90;
   t.slice(1).forEach(x=>{if(/^(L|R|LEFT|RIGHT)$/.test(x))d=x[0];else if(/^\d{3}$/.test(x))i=+x;else if(/^[12](\.5)?$/.test(x))l=+x});issue(a,'hold',{i,d,l})}
  else say('sy','Unknown command. Press Help for the list.')}
 
@@ -211,12 +211,12 @@ function draw(){
  // holding area
  const hI=norm(parseFloat($('#hI').value)||0),hs=$('#hD').value==='R'?1:-1,hl=parseFloat($('#hL').value)||1,Wn=12.7,Ln=hl*6.7+Wn,th=(hI-90)*D;
  ctx.save();ctx.translate(px(0),py(0));ctx.rotate(th);ctx.scale(S,S);ctx.strokeStyle='#ffe34d';ctx.lineWidth=2/S;ctx.setLineDash([7/S,5/S]);ctx.beginPath();
- ctx.roundRect?ctx.roundRect(-Ln,hs>0?0:-Wn,Ln,Wn,Wn/2):ctx.rect(-Ln,hs>0?0:-Wn,Ln,Wn);ctx.stroke();ctx.restore();ctx.setLineDash([]);
+ ctx.roundRect?ctx.roundRect(-Ln,hs>0?0:-Wn,Ln+Wn/2,Wn,Wn/2):ctx.rect(-Ln,hs>0?0:-Wn,Ln+Wn/2,Wn);ctx.stroke();ctx.restore();ctx.setLineDash([]);
  const lx=-Ln/2,ly=hs*Wn/2,hx=px(0)+S*(lx*Math.cos(th)-ly*Math.sin(th)),hy=py(0)+S*(lx*Math.sin(th)+ly*Math.cos(th));
  ctx.strokeStyle='#ffe34d';ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(hx-30,hy-Wn*S/2-26);ctx.stroke();box(['UNPUBLISHED','HOLDING AREA'],hx-110,hy-Wn*S/2-58,'#ffe34d');
  // inbound track + fix
- ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(px(0),py(0));ctx.lineTo(px(28*Math.sin(185*D)),py(28*Math.cos(185*D)));ctx.stroke();
- box(['INBOUND','TRACK'],px(8*Math.sin(185*D))+14,py(8*Math.cos(185*D))-14,'#ffe34d');
+ ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(px(0),py(0));ctx.lineTo(px(28*Math.sin(FIX.trk*D)),py(28*Math.cos(FIX.trk*D)));ctx.stroke();
+ box(['INBOUND','TRACK'],px(8*Math.sin(FIX.trk*D))+14,py(8*Math.cos(FIX.trk*D))-14,'#ffe34d');
  const fx=px(0),fy=py(0);ctx.beginPath();ctx.moveTo(fx,fy-9);ctx.lineTo(fx+9,fy+7);ctx.lineTo(fx-9,fy+7);ctx.closePath();ctx.stroke();ctx.fillStyle='#ffe34d';ctx.beginPath();ctx.arc(fx,fy+2,2.5,0,7);ctx.fill();
  box([FIX.n,'(Entry Fix)'],fx+18,fy-8,'#ffe34d');
  // aircraft
