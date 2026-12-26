@@ -43,6 +43,7 @@ dialog h2{color:var(--yel)}dialog code{background:#0a0f14;padding:1px 5px;border
   <button id="bPause">Pause</button>
   <span class="seg" id="sSpd"><button data-v="1" class="on">1×</button><button data-v="2">2×</button><button data-v="4">4×</button></span>
   <span class="seg" id="sRng"><button data-v="20">20</button><button data-v="40" class="on">40</button><button data-v="80">80</button><span>NM</span></span>
+  <span class="seg" id="sLab"><button data-v="full">Full</button><button data-v="compact" class="on">Compact</button><button data-v="off">Off</button><span>labels</span></span>
   <button id="bNew">+ Traffic</button><button id="bReset">Restart</button><button id="bHelp">Help</button>
  </div>
  <div class="chips">
@@ -92,7 +93,7 @@ dialog h2{color:var(--yel)}dialog code{background:#0a0f14;padding:1px 5px;border
  </ul>
  <p>Start a command with a callsign to address another aircraft (<code>BAW412 FL 310</code>). Without one, the selected aircraft is used.</p>
  <p><b>Holding entry:</b> when you issue a hold, the pilot announces the expected entry (direct, parallel or teardrop) from the 70° sector rule. In the simulation the aircraft flies a simplified entry, and the dashed yellow area is indicative. Slowing down reduces the turn radius, so reduce speed before the fix.</p>
- <p>The fix name and the hold inbound course change at every restart, like the callsigns. Wind 310° / 16 kt (affects ground speed). Time can be compressed with 2× and 4×.</p>
+ <p><b>Labels:</b> Compact (default) shows only callsigns and full data for the selected aircraft; Full also shows the level of every aircraft; Off hides text except the selected callsign and the fix name.</p><p>The fix name and the hold inbound course change at every restart, like the callsigns. Wind 310° / 16 kt (affects ground speed). Time can be compressed with 2× and 4×.</p>
  <form method="dialog"><button>Close</button></form>
 </dialog>
 
@@ -191,9 +192,20 @@ function step(dt){
  if(time>=nextSp){if(ac.length<7)spawn();nextSp=time+70+Math.random()*40}}
 
 /* ---------- drawing ---------- */
+let LM='compact';
+function tag(t,x,y,c){ctx.font='11px '+MONO;const w=ctx.measureText(t).width+6;ctx.fillStyle='rgba(5,7,10,.78)';ctx.fillRect(x-w/2,y-11,w,15);ctx.fillStyle=c;ctx.textAlign='center';ctx.fillText(t,x,y);ctx.textAlign='left'}
+function lab(a){
+ const s=a===sel,L=[a.cs];
+ if(LM==='off'){if(!s)return}
+ else if(LM==='full'||s){L.push('F'+pad3(a.fl)+(a.tfl>a.fl+.5?'↑':a.tfl<a.fl-.5?'↓':''));if(s)L.push(Math.round(a.gs)+'kt')}
+ ctx.font='12px '+MONO;ctx.textAlign='left';
+ const x=a.sx+12,y=a.sy-8,w=Math.max(...L.map(t=>ctx.measureText(t).width))+8,h=L.length*13+4;
+ ctx.fillStyle='rgba(5,7,10,.78)';ctx.fillRect(x-3,y-11,w,h);
+ if(s){ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.setLineDash([]);ctx.strokeRect(x-3,y-11,w,h)}
+ ctx.fillStyle=a.col;L.forEach((t,i)=>ctx.fillText(t,x+1,y+i*13))}
 const MONO='ui-monospace,Consolas,"Courier New",monospace';
 function box(lines,x,y,col){ctx.font='12px '+MONO;const w=Math.max(...lines.map(l=>ctx.measureText(l).width))+12,h=lines.length*14+8;
- ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.setLineDash([]);ctx.strokeRect(x,y,w,h);ctx.fillStyle=col;ctx.textAlign='left';lines.forEach((l,i)=>ctx.fillText(l,x+6,y+16+i*14))}
+ ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.setLineDash([]);ctx.fillStyle='rgba(5,7,10,.8)';ctx.fillRect(x,y,w,h);ctx.strokeRect(x,y,w,h);ctx.fillStyle=col;ctx.textAlign='left';lines.forEach((l,i)=>ctx.fillText(l,x+6,y+16+i*14))}
 function draw(){
  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
  const R=Math.max(60,Math.min(W/2-36,H/2-44)),cx=W/2,cy=H/2+10,S=R/range,px=x=>cx+x*S,py=y=>cy-y*S;
@@ -213,12 +225,12 @@ function draw(){
  ctx.save();ctx.translate(px(0),py(0));ctx.rotate(th);ctx.scale(S,S);ctx.strokeStyle='#ffe34d';ctx.lineWidth=2/S;ctx.setLineDash([7/S,5/S]);ctx.beginPath();
  ctx.roundRect?ctx.roundRect(-Ln,hs>0?0:-Wn,Ln+Wn/2,Wn,Wn/2):ctx.rect(-Ln,hs>0?0:-Wn,Ln+Wn/2,Wn);ctx.stroke();ctx.restore();ctx.setLineDash([]);
  const lx=-Ln/2,ly=hs*Wn/2,hx=px(0)+S*(lx*Math.cos(th)-ly*Math.sin(th)),hy=py(0)+S*(lx*Math.sin(th)+ly*Math.cos(th));
- ctx.strokeStyle='#ffe34d';ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(hx-30,hy-Wn*S/2-26);ctx.stroke();box(['UNPUBLISHED','HOLDING AREA'],hx-110,hy-Wn*S/2-58,'#ffe34d');
+ ctx.strokeStyle='#ffe34d';ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(hx-30,hy-Wn*S/2-26);ctx.stroke();LM==='full'?box(['UNPUBLISHED','HOLDING AREA'],hx-110,hy-Wn*S/2-58,'#ffe34d'):LM==='compact'&&tag('UNPUBLISHED HOLDING AREA',hx-30,hy-Wn*S/2-30,'#ffe34d');
  // inbound track + fix
  ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(px(0),py(0));ctx.lineTo(px(28*Math.sin(FIX.trk*D)),py(28*Math.cos(FIX.trk*D)));ctx.stroke();
- box(['INBOUND','TRACK'],px(8*Math.sin(FIX.trk*D))+14,py(8*Math.cos(FIX.trk*D))-14,'#ffe34d');
+ LM==='full'?box(['INBOUND','TRACK'],px(8*Math.sin(FIX.trk*D))+14,py(8*Math.cos(FIX.trk*D))-14,'#ffe34d'):LM==='compact'&&tag('INBOUND TRACK',px(8*Math.sin(FIX.trk*D))+62,py(8*Math.cos(FIX.trk*D))-2,'#ffe34d');
  const fx=px(0),fy=py(0);ctx.beginPath();ctx.moveTo(fx,fy-9);ctx.lineTo(fx+9,fy+7);ctx.lineTo(fx-9,fy+7);ctx.closePath();ctx.stroke();ctx.fillStyle='#ffe34d';ctx.beginPath();ctx.arc(fx,fy+2,2.5,0,7);ctx.fill();
- box([FIX.n,'(Entry Fix)'],fx+18,fy-8,'#ffe34d');
+ box(LM==='full'?[FIX.n,'(Entry Fix)']:[FIX.n],fx+18,fy-8,'#ffe34d');
  // aircraft
  ctx.font='12px '+MONO;
  for(const a of ac){
@@ -227,8 +239,8 @@ function draw(){
   ctx.fillStyle='rgba(46,230,242,.5)';for(const p of a.trail)ctx.fillRect(px(p[0])-1,py(p[1])-1,2,2);
   ctx.save();ctx.translate(x,y);ctx.rotate(a.hdg*D);ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(6,6);ctx.lineTo(-6,6);ctx.closePath();ctx.fill();ctx.restore();
   if(a.conf){ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,17,0,7);ctx.stroke()}
-  const ar=a.tfl>a.fl+.5?'↑':a.tfl<a.fl-.5?'↓':'';ctx.fillStyle=col;ctx.textAlign='left';
-  ctx.fillText(a.cs,x+12,y-8);ctx.fillText('F'+pad3(a.fl)+ar,x+12,y+5);if(a===sel)ctx.fillText(Math.round(a.gs)+'kt',x+12,y+18)}
+  a.col=col}
+ for(const a of ac.filter(q=>q!==sel).concat(sel?[sel]:[]))lab(a);
  // HUD
  const s=sel,big='bold 17px '+MONO;ctx.textAlign='left';
  [['GS',s?Math.round(s.gs):'---'],['TAS',s?Math.round(s.tas):'---'],['HDG',s?pad3(Math.round(s.hdg)||360)+'°':'---']].forEach((r,i)=>{ctx.font=big;ctx.fillStyle='#fff';ctx.fillText(r[0],12,24+i*22);ctx.fillStyle='#34f06a';ctx.fillText(r[1],62,24+i*22)});
@@ -260,8 +272,8 @@ cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect(),x=e.cli
  for(const a of ac){const d=Math.hypot(a.sx-x,a.sy-y);if(d<bd){bd=d;best=a}}if(best)sel=best});
 $('#cmd').addEventListener('keydown',e=>{if(e.key==='Enter'){parse(e.target.value);e.target.value=''}});
 $('#bPause').onclick=e=>{paused=!paused;e.target.textContent=paused?'Resume':'Pause';e.target.classList.toggle('on',paused)};
-function seg(id,fn){$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));fn(+b.dataset.v)})}
-seg('#sSpd',v=>spd=v);seg('#sRng',v=>range=v);
+function seg(id,fn){$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));fn(isNaN(b.dataset.v)?b.dataset.v:+b.dataset.v)})}
+seg('#sLab',v=>LM=v);seg('#sSpd',v=>spd=v);seg('#sRng',v=>range=v);
 $('#bNew').onclick=()=>{if(ac.length<9)spawn()};$('#bReset').onclick=reset;$('#bHelp').onclick=()=>$('#dlg').showModal();
 
 /* ---------- main loop ---------- */
